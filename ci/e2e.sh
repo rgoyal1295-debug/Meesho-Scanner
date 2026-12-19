@@ -15,7 +15,10 @@ collect(){
 fail(){ echo "FAIL: $*"; collect; echo "---- diag ----"; cat $OUT/diag.txt; exit 1; }
 step(){ echo "== $*"; }
 
-python3 ci/server.py & sleep 1
+python3 ci/server.py >/dev/null 2>&1 &
+SRV=$!
+trap 'kill $SRV 2>/dev/null' EXIT
+sleep 1
 
 step "prepare device"
 adb root >/dev/null 2>&1; adb wait-for-device; sleep 2
