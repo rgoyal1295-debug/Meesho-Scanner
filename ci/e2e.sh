@@ -2,6 +2,7 @@
 set -u
 PKG=com.meesho.scanner
 OUT=ci/out; mkdir -p $OUT
+exec > >(tee $OUT/run.log) 2>&1
 shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || true; }
 bc(){ adb shell am broadcast -a "com.meesho.scanner.$1" -n $PKG/.DebugReceiver "${@:2}" >/dev/null; }
 collect(){
