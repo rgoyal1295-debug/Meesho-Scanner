@@ -49,6 +49,7 @@ jobs:
         if: always()
         run: |
           mkdir -p ci/out
+          cp app/build/outputs/apk/debug/app-debug.apk ci/out/MeeshoScanner.apk || true
           echo "run ${{ github.run_id }} sha ${{ github.sha }}" > ci/out/meta.txt
           cd ci/out
           git init -q
