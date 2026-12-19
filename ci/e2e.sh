@@ -20,7 +20,13 @@ SRV=$!
 trap 'kill $SRV 2>/dev/null' EXIT
 sleep 1
 
+dismiss(){ for i in 1 2 3 4; do
+  adb shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1; adb pull /sdcard/d.xml /tmp/d.xml >/dev/null 2>&1
+  python3 ci/dismiss.py /tmp/d.xml && sleep 2 || break; done; }
+
 step "prepare device"
+adb shell settings put global hide_error_dialogs 1
+sleep 20
 adb root >/dev/null 2>&1; adb wait-for-device; sleep 2
 adb shell "echo '_ --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line"
 adb shell chmod 755 /data/local/tmp/chrome-command-line
@@ -44,7 +50,8 @@ adb shell dumpsys activity services $PKG | grep -q OverlayService || fail "overl
 step "open mock page in Chrome"
 adb shell am start -a android.intent.action.VIEW -d http://10.0.2.2:8000/index.html com.android.chrome >/dev/null
 python3 ci/check.py loaded || fail "page not loaded"
-sleep 3; shot 1_page_loaded
+sleep 5; dismiss; sleep 2; shot 1_page_loaded
+adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3
 
 step "fill field 1,2,3"
 bc DEBUG_FILL --ei idx 0 --es value AAA111; python3 ci/check.py expect AAA111 "" "" || fail "field 1 not filled"

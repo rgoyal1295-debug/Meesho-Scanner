@@ -52,14 +52,18 @@ class ScanAccessibilityService : AccessibilityService() {
 
     private fun browserRoots(): List<AccessibilityNodeInfo> {
         val out = mutableListOf<AccessibilityNodeInfo>()
+        val desc = StringBuilder()
         try {
             for (w in windows) {
-                val r = w.root ?: continue
-                if (r.packageName?.toString() in BROWSERS) out.add(r)
+                val r = w.root
+                desc.append("[type=${w.type} layer=${w.layer} active=${w.isActive} pkg=${r?.packageName}] ")
+                if (r != null && r.packageName?.toString() in BROWSERS) out.add(r)
             }
         } catch (e: Exception) { Diag.log("windows error: ${e.message}") }
         if (out.isEmpty()) {
-            rootInActiveWindow?.takeIf { it.packageName?.toString() in BROWSERS }?.let { out.add(it) }
+            val a = rootInActiveWindow
+            Diag.log("no browser in windows: $desc activeRoot=${a?.packageName}")
+            a?.takeIf { it.packageName?.toString() in BROWSERS }?.let { out.add(it) }
         }
         return out
     }
