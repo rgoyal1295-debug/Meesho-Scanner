@@ -156,40 +156,49 @@ class ScanAccessibilityService : AccessibilityService() {
             Toast.makeText(applicationContext, "Field not found. Open the app and copy the log.", Toast.LENGTH_LONG).show()
             return Result.NO_FIELD
         }
-        return write(node, text, how)
+        return write(node, text, how, if (how == "focused field") -1 else position)
     }
 
-    private fun write(node: AccessibilityNodeInfo, text: String, how: String): Result {
+    /** Re-reads the position-th field from a fresh tree (node.refresh() can return stale text in Chrome). */
+    private fun readFresh(position: Int): String? {
+        val roots = browserRoots()
+        if (roots.isEmpty()) return null
+        val n = fields(roots).getOrNull(position) ?: return null
+        return nodeText(n)
+    }
+
+    private fun write(node: AccessibilityNodeInfo, text: String, how: String, position: Int): Result {
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         val ok1 = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        Thread.sleep(150)
-        val v1 = matches(node, text)
-        Diag.log("[$how] set_text ok=$ok1 verified=$v1")
+        Thread.sleep(300)
+        val cur1 = if (position >= 0) readFresh(position) else nodeText(node)
+        val v1 = cur1 != null && (if (text.isEmpty()) cur1.isEmpty() else cur1.contains(text))
+        Diag.log("[$how] set_text ok=$ok1 read='${cur1?.take(30)}' verified=$v1")
         if (v1) return Result.OK
         if (text.isEmpty()) return if (ok1) Result.OK else Result.FAILED
 
+        // Fallback: empty the field, then paste from the clipboard.
         var ok2 = false
         try {
+            val clear = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+            }
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clear)
             val cm = getSystemService(ClipboardManager::class.java)
             cm.setPrimaryClip(ClipData.newPlainText("scan", text))
             node.performAction(AccessibilityNodeInfo.ACTION_CLICK) // this is a text input, not a button
             node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            val len = nodeText(node).length
-            val sel = Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, len)
-            }
-            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
             ok2 = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
         } catch (e: Exception) {
             Diag.log("paste error: ${e.message}")
         }
-        Thread.sleep(200)
-        val v2 = matches(node, text)
-        Diag.log("[$how] paste ok=$ok2 verified=$v2")
+        Thread.sleep(300)
+        val cur2 = if (position >= 0) readFresh(position) else nodeText(node)
+        val v2 = cur2 != null && cur2.contains(text)
+        Diag.log("[$how] paste ok=$ok2 read='${cur2?.take(30)}' verified=$v2")
         return if (v2 || ok1 || ok2) Result.OK else Result.FAILED
     }
 }
