@@ -1,15 +1,33 @@
 package com.meesho.scanner
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Small in-memory log shown in the app so problems can be diagnosed. */
+object Diag {
+    private val lines = ArrayDeque<String>()
+    @Synchronized fun log(s: String) {
+        val t = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        lines.addLast("$t $s")
+        while (lines.size > 80) lines.removeFirst()
+    }
+    @Synchronized fun text(): String = if (lines.isEmpty()) "(no log yet)" else lines.joinToString("\n")
+    @Synchronized fun clear() = lines.clear()
+}
 
 /**
- * Finds text input fields in Chrome and sets their text.
- * It only performs ACTION_SET_TEXT. It never clicks, so forms are never submitted.
+ * Finds text inputs in Chrome and sets their text. Never clicks buttons, never submits.
+ * Writes with SET_TEXT, verifies, and falls back to clipboard paste.
  */
 class ScanAccessibilityService : AccessibilityService() {
 
@@ -23,11 +41,11 @@ class ScanAccessibilityService : AccessibilityService() {
     }
 
     private var visited = 0
-    private var windowsSeen = 0
-    private val classesSeen = linkedSetOf<String>()
 
-    override fun onServiceConnected() { instance = this }
-    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
+    override fun onServiceConnected() { instance = this; Diag.log("service connected") }
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        instance = null; Diag.log("service unbound"); return super.onUnbind(intent)
+    }
     override fun onDestroy() { instance = null; super.onDestroy() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
@@ -39,11 +57,10 @@ class ScanAccessibilityService : AccessibilityService() {
                 val r = w.root ?: continue
                 if (r.packageName?.toString() in BROWSERS) out.add(r)
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Diag.log("windows error: ${e.message}") }
         if (out.isEmpty()) {
             rootInActiveWindow?.takeIf { it.packageName?.toString() in BROWSERS }?.let { out.add(it) }
         }
-        windowsSeen = out.size
         return out
     }
 
@@ -55,10 +72,14 @@ class ScanAccessibilityService : AccessibilityService() {
         return n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
     }
 
+    private fun isBrowserChrome(n: AccessibilityNodeInfo): Boolean {
+        val id = n.viewIdResourceName ?: return false
+        return id.contains("url_bar") || id.contains("search_box") || id.contains("omnibox")
+    }
+
     private fun collect(node: AccessibilityNodeInfo?, out: MutableList<AccessibilityNodeInfo>, depth: Int = 0) {
         if (node == null || depth > 120) return
         visited++
-        node.className?.toString()?.let { if (classesSeen.size < 8) classesSeen.add(it.substringAfterLast('.')) }
         if (looksLikeInput(node) && !isBrowserChrome(node)) {
             val r = Rect(); node.getBoundsInScreen(r)
             if (!r.isEmpty) out.add(node)
@@ -66,16 +87,8 @@ class ScanAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) collect(node.getChild(i), out, depth + 1)
     }
 
-    /** Excludes Chrome's own address bar / search box. */
-    private fun isBrowserChrome(n: AccessibilityNodeInfo): Boolean {
-        val id = n.viewIdResourceName ?: return false
-        return id.contains("url_bar") || id.contains("search_box") || id.contains("omnibox")
-    }
-
-    private fun fields(): List<AccessibilityNodeInfo>? {
-        visited = 0; classesSeen.clear()
-        val roots = browserRoots()
-        if (roots.isEmpty()) return null
+    private fun fields(roots: List<AccessibilityNodeInfo>): List<AccessibilityNodeInfo> {
+        visited = 0
         val list = mutableListOf<AccessibilityNodeInfo>()
         roots.forEach { collect(it, list) }
         val r = Rect()
@@ -84,22 +97,95 @@ class ScanAccessibilityService : AccessibilityService() {
             .map { it.first }
     }
 
-    /** Sets text of the [position]-th (0-based) input field on the page. */
+    private fun focusedInput(roots: List<AccessibilityNodeInfo>): AccessibilityNodeInfo? {
+        for (r in roots) {
+            val f = r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (f != null && looksLikeInput(f) && !isBrowserChrome(f)) return f
+        }
+        return null
+    }
+
+    private fun nodeText(n: AccessibilityNodeInfo): String {
+        n.refresh()
+        if (Build.VERSION.SDK_INT >= 26 && n.isShowingHintText) return ""
+        return n.text?.toString() ?: ""
+    }
+
+    private fun matches(n: AccessibilityNodeInfo, text: String): Boolean {
+        val cur = nodeText(n)
+        return if (text.isEmpty()) cur.isEmpty() else cur.contains(text)
+    }
+
+    private fun dumpTree(roots: List<AccessibilityNodeInfo>) {
+        var count = 0
+        fun walk(n: AccessibilityNodeInfo?, d: Int) {
+            if (n == null || count >= 40 || d > 60) return
+            val cls = n.className?.toString()?.substringAfterLast('.') ?: "?"
+            val interesting = n.isEditable || n.isFocusable || !n.text.isNullOrEmpty() || cls != "View"
+            if (interesting) {
+                val r = Rect(); n.getBoundsInScreen(r)
+                Diag.log("  $cls ed=${n.isEditable} foc=${n.isFocusable} it=${n.inputType} t='${n.text?.toString()?.take(14)}' b=${r.flattenToString()}")
+                count++
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i), d + 1)
+        }
+        roots.forEach { walk(it, 0) }
+    }
+
+    /** Sets text of the [position]-th (0-based) input field (or the focused input as fallback). */
     fun setField(position: Int, text: String): Result {
-        val list = fields()
-        if (list == null) return Result.NO_PAGE
-        val node = list.getOrNull(position)
+        val roots = browserRoots()
+        if (roots.isEmpty()) {
+            Diag.log("NO_PAGE: Chrome window not visible to the service")
+            return Result.NO_PAGE
+        }
+        val list = fields(roots)
+        var node = list.getOrNull(position)
+        var how = "index $position of ${list.size}"
         if (node == null) {
-            Toast.makeText(
-                applicationContext,
-                "Debug: inputs found=${list.size}, position=$position, nodes seen=$visited, types=${classesSeen.joinToString()}",
-                Toast.LENGTH_LONG
-            ).show()
+            node = focusedInput(roots)
+            how = "focused field"
+        }
+        if (node == null) {
+            Diag.log("NO_FIELD: position=$position inputs=${list.size} nodes=$visited roots=${roots.size}")
+            dumpTree(roots)
+            Toast.makeText(applicationContext, "Field not found. Open the app and copy the log.", Toast.LENGTH_LONG).show()
             return Result.NO_FIELD
         }
+        return write(node, text, how)
+    }
+
+    private fun write(node: AccessibilityNodeInfo, text: String, how: String): Result {
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        return if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) Result.OK else Result.FAILED
+        val ok1 = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        Thread.sleep(150)
+        val v1 = matches(node, text)
+        Diag.log("[$how] set_text ok=$ok1 verified=$v1")
+        if (v1) return Result.OK
+        if (text.isEmpty()) return if (ok1) Result.OK else Result.FAILED
+
+        var ok2 = false
+        try {
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm.setPrimaryClip(ClipData.newPlainText("scan", text))
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK) // this is a text input, not a button
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val len = nodeText(node).length
+            val sel = Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, len)
+            }
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
+            ok2 = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        } catch (e: Exception) {
+            Diag.log("paste error: ${e.message}")
+        }
+        Thread.sleep(200)
+        val v2 = matches(node, text)
+        Diag.log("[$how] paste ok=$ok2 verified=$v2")
+        return if (v2 || ok1 || ok2) Result.OK else Result.FAILED
     }
 }

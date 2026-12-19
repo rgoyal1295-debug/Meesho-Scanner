@@ -1,8 +1,11 @@
 package com.meesho.scanner
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +25,7 @@ import androidx.core.widget.doAfterTextChanged
 class MainActivity : AppCompatActivity() {
 
     private lateinit var info: TextView
+    private lateinit var logView: TextView
     private val permLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
 
@@ -32,7 +36,7 @@ class MainActivity : AppCompatActivity() {
         }
         fun text(t: String, size: Float = 14f, bold: Boolean = false) = TextView(this).apply {
             text = t; textSize = size
-            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
             setPadding(0, dp(6), 0, dp(6))
         }
         fun button(t: String, a: () -> Unit) = Button(this).apply { text = t; setOnClickListener { a() } }
@@ -67,7 +71,21 @@ class MainActivity : AppCompatActivity() {
         col.addView(button("Stop floating scanner") {
             startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_STOP))
         })
-        col.addView(text("The app only types into fields. It never presses Submit — you review and submit on the Meesho page."))
+        col.addView(text("The app only types into fields. It never presses Submit. You review and submit on the Meesho page."))
+
+        col.addView(text("Diagnostics log", 16f, true))
+        logView = TextView(this).apply {
+            textSize = 10f; typeface = Typeface.MONOSPACE; setTextIsSelectable(true)
+        }
+        col.addView(logView)
+        col.addView(button("Refresh log") { refresh() })
+        col.addView(button("Copy log") {
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm.setPrimaryClip(ClipData.newPlainText("log", Diag.text()))
+            toast("Log copied")
+        })
+        col.addView(button("Clear log") { Diag.clear(); refresh() })
+
         setContentView(ScrollView(this).apply { addView(col) })
     }
 
@@ -85,7 +103,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
-
     private fun mark(ok: Boolean) = if (ok) "✅" else "❌"
 
     private fun refresh() {
@@ -94,8 +111,10 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         info.text = "${mark(Settings.canDrawOverlays(this))} Overlay permission\n" +
             "${mark(isAccessibilityEnabled(this))} Accessibility service\n" +
+            "${mark(ScanAccessibilityService.instance != null)} Service connected\n" +
             "${mark(cam)} Camera\n${mark(notif)} Notifications\n" +
             "${mark(OverlayService.running)} Overlay running"
+        logView.text = Diag.text()
     }
 
     override fun onResume() { super.onResume(); refresh() }
