@@ -24,6 +24,13 @@ dismiss(){ for i in 1 2 3 4; do
   adb shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1; adb pull /sdcard/d.xml /tmp/d.xml >/dev/null 2>&1
   python3 ci/dismiss.py /tmp/d.xml && sleep 2 || break; done; }
 
+front(){
+  adb shell dumpsys window | grep mCurrentFocus | grep -q "com.android.chrome" && return 0
+  echo "  (chrome not in front, bringing it back)"
+  adb shell monkey -p com.android.chrome -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  sleep 3; dismiss
+}
+
 step "prepare device"
 adb shell settings put global hide_error_dialogs 1
 sleep 20
@@ -54,16 +61,16 @@ sleep 5; dismiss; sleep 2; shot 1_page_loaded
 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3
 
 step "fill field 1,2,3"
-bc DEBUG_FILL --ei idx 0 --es value AAA111; python3 ci/check.py expect AAA111 "" "" || fail "field 1 not filled"
+front; bc DEBUG_FILL --ei idx 0 --es value AAA111; python3 ci/check.py expect AAA111 "" "" || fail "field 1 not filled"
 shot 2_field1
-bc DEBUG_FILL --ei idx 1 --es value BBB222; python3 ci/check.py expect AAA111 BBB222 "" || fail "field 2 not filled"
-bc DEBUG_FILL --ei idx 2 --es value CCC333; python3 ci/check.py expect AAA111 BBB222 CCC333 || fail "field 3 not filled"
+front; bc DEBUG_FILL --ei idx 1 --es value BBB222; python3 ci/check.py expect AAA111 BBB222 "" || fail "field 2 not filled"
+front; bc DEBUG_FILL --ei idx 2 --es value CCC333; python3 ci/check.py expect AAA111 BBB222 CCC333 || fail "field 3 not filled"
 shot 3_all_filled
 
 step "clear last, rescan, reset"
-bc DEBUG_CLEAR;  python3 ci/check.py expect AAA111 BBB222 "" || fail "clear last"
-bc DEBUG_FILL --ei idx 2 --es value CCC999; python3 ci/check.py expect AAA111 BBB222 CCC999 || fail "rescan"
-bc DEBUG_RESET;  python3 ci/check.py expect "" "" "" || fail "reset"
+front; bc DEBUG_CLEAR;  python3 ci/check.py expect AAA111 BBB222 "" || fail "clear last"
+front; bc DEBUG_FILL --ei idx 2 --es value CCC999; python3 ci/check.py expect AAA111 BBB222 CCC999 || fail "rescan"
+front; bc DEBUG_RESET;  python3 ci/check.py expect "" "" "" || fail "reset"
 shot 4_after_reset
 
 step "camera screen launches (non-fatal)"
