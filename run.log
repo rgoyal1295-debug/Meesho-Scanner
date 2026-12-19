@@ -1,0 +1,20 @@
+== prepare device
+== install + permissions
+Performing Streamed Install
+Success
+== start overlay
+== open mock page in Chrome
+tapped No thanks
+  mCurrentFocus=Window{40145e8 u0 com.android.chrome/org.chromium.chrome.browser.ChromeTabbedActivity}
+  mFocusedApp=ActivityRecord{401ad44 u0 com.android.chrome/org.chromium.chrome.browser.ChromeTabbedActivity t9}
+== fill field 1,2,3
+OK {'f1': 'AAA111', 'f2': '', 'f3': '', 'sub': '0'}
+OK {'f1': 'AAA111', 'f2': 'BBB222', 'f3': '', 'sub': '0'}
+OK {'f1': 'AAA111', 'f2': 'BBB222', 'f3': 'CCC333', 'sub': '0'}
+== clear last, rescan, reset
+OK {'f1': 'AAA111', 'f2': 'BBB222', 'f3': '', 'sub': '0'}
+OK {'f1': 'AAA111', 'f2': 'BBB222', 'f3': 'CCC999', 'sub': '0'}
+OK {'f1': '', 'f2': '', 'f3': '', 'sub': '0'}
+== camera screen launches (non-fatal)
+scan screen up
+ALL TESTS PASSED

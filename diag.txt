@@ -1,0 +1,15 @@
+--------- beginning of main
+12-19 10:46:37.803  4531  4531 I MeeshoDiag: filled=0 values=[null, null, null] service=true
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:45:55 service connected
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:06 service unbound
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:08 service connected
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:11 service unbound
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:12 service connected
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:18 [index 0 of 3] set_text ok=true read='AAA111' verified=true
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:20 [index 1 of 3] set_text ok=true read='BBB222' verified=true
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:22 [index 2 of 3] set_text ok=true read='CCC333' verified=true
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:24 [index 2 of 3] set_text ok=true read='' verified=true
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:26 [index 2 of 3] set_text ok=true read='CCC999' verified=true
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:27 [index 0 of 3] set_text ok=true read='' verified=true
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:27 [index 1 of 3] set_text ok=true read='' verified=true
+12-19 10:46:37.809  4531  4531 I MeeshoDiag: 10:46:28 [index 2 of 3] set_text ok=true read='' verified=true
