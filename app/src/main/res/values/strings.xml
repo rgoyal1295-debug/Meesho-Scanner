@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Meesho Scanner</string>
+    <string name="a11y_desc">Reads the visible text input fields in Chrome and types scanned barcodes into them. It never submits forms or taps buttons.</string>
+</resources>

@@ -1,0 +1,1 @@
+-keep class com.meesho.scanner.ScanAccessibilityService { *; }
